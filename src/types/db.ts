@@ -213,6 +213,17 @@ export interface KycRow {
   updated_at: string;
 }
 
+export interface CommuterLocationRow {
+  commuter_id: string;
+  lat: number;
+  lng: number;
+  heading: number | null;
+  speed: number | null;
+  active_booking_id: string | null;
+  is_sharing: boolean;
+  updated_at: string;
+}
+
 export interface PlatformSettings {
   id: number;
   owner_commission_pct: number;
@@ -239,6 +250,7 @@ export type Database = {
       disputes: { Row: DisputeRow; Insert: Partial<DisputeRow>; Update: Partial<DisputeRow> };
       kyc: { Row: KycRow; Insert: Partial<KycRow>; Update: Partial<KycRow> };
       platform_settings: { Row: PlatformSettings; Insert: Partial<PlatformSettings>; Update: Partial<PlatformSettings> };
+      commuter_locations: { Row: CommuterLocationRow; Insert: Partial<CommuterLocationRow> & { commuter_id: string; lat: number; lng: number }; Update: Partial<CommuterLocationRow> };
     };
   };
 };

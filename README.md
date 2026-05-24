@@ -158,10 +158,34 @@ The DB columns (`provider`, `transaction_id`, `status`, `payment_type`) already 
 
 ---
 
+## Location & live tracking
+
+PassKaro ships with cross-platform location features that work without any API keys:
+
+- **Position detection** (`expo-location` on native, browser geolocation on web)
+- **Distance-based filtering** on Discover — items within 2/4/10/25 km, sorted nearest first
+- **"Use my current location"** on Add Item
+- **Realtime commuter tracking** via Supabase Realtime — the commuter toggles "Share live location" during an active delivery, and owner/renter see their pin update on the booking page map
+- **Stylized SVG map** (`src/components/MiniMap.tsx`) — pickup pin (green), drop pin (red), commuter pin (live blue dot), curved route line. Works on web + iOS + Android without any API key.
+
+**Tables**: `commuter_locations` (one row per commuter, upserted with latest coords + realtime publication enabled). See `supabase/migrations/0002_realtime_tracking.sql` — run it after `0001_init.sql`.
+
+### Upgrading to real Google Maps
+
+The MiniMap renders a stylized map. To swap in real Google Maps tiles, routing, and turn-by-turn:
+
+1. Get a Google Cloud account with billing + a Maps API key.
+2. `npx expo install react-native-maps`
+3. Add the key to your `.env`:
+   ```
+   EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=AIza...
+   ```
+4. In `src/components/MiniMap.tsx`, wrap the SVG render in a `Platform.OS` guard and use `<MapView>` from `react-native-maps` natively + the Google Maps JS API on web. The interface (pickup / drop / commuter) is already designed for that swap.
+
 ## What's NOT in this MVP
 
 - Phone OTP verification (placeholder; wire Twilio/MSG91 to `auth.signInWithOtp`)
-- Real-time map (`location_lat` / `location_lng` are stored — drop in `react-native-maps` next)
+- Real Google Maps tiles & turn-by-turn routing (see "Upgrading to real Google Maps" above)
 - Push notifications (`notifications` table is the queue; add Expo push tokens + Edge Function fanout)
 - WhatsApp templates (DB has the messages; integrate Meta WABA when ready)
 - Geo-spatial route matching (current matching is filter-based; install PostGIS for real overlap scoring)

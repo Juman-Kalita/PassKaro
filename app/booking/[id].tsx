@@ -8,6 +8,8 @@ import { Button } from "~/components/Button";
 import { Card } from "~/components/Card";
 import { Header } from "~/components/Header";
 import { Input } from "~/components/Input";
+import { LocationShareToggle } from "~/components/LocationShareToggle";
+import { MiniMap } from "~/components/MiniMap";
 import { OTPDisplay } from "~/components/OTPBox";
 import { Screen } from "~/components/Screen";
 import { StatusPill } from "~/components/StatusPill";
@@ -16,14 +18,36 @@ import {
   setBookingStatus,
   verifyOtp,
 } from "~/lib/booking";
-import { inr, statusLabel } from "~/lib/format";
+import { inr, statusLabel, timeAgo } from "~/lib/format";
 import { supabase } from "~/lib/supabase";
+import {
+  fetchCommuterLocation,
+  subscribeCommuterLocation,
+} from "~/lib/tracking";
 import { useAuth } from "~/store/auth";
 import type { BookingRow, ItemRow, OtpType, UserRow } from "~/types/db";
 
 type BookingFull = BookingRow & {
-  item?: Pick<ItemRow, "title" | "images" | "address" | "owner_id">;
+  item?: Pick<ItemRow, "title" | "images" | "address" | "owner_id" | "location_lat" | "location_lng">;
 };
+
+interface CommuterLive {
+  lat: number;
+  lng: number;
+  is_sharing: boolean;
+  updated_at: string;
+}
+
+const ACTIVE_DELIVERY_STATUSES = new Set([
+  "commuter_assigned",
+  "pickup_pending",
+  "picked_up",
+  "delivery_pending",
+  "delivered",
+  "rental_active",
+  "return_pickup_pending",
+  "returning",
+]);
 
 export default function BookingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -35,12 +59,13 @@ export default function BookingDetail() {
   const [commuter, setCommuter] = useState<UserRow | null>(null);
   const [otpInput, setOtpInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [commuterLive, setCommuterLive] = useState<CommuterLive | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
     const { data } = await supabase
       .from("bookings")
-      .select("*, item:items(title, images, address, owner_id)")
+      .select("*, item:items(title, images, address, owner_id, location_lat, location_lng)")
       .eq("id", id)
       .maybeSingle();
     if (!data) return;
@@ -58,6 +83,36 @@ export default function BookingDetail() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Subscribe to live commuter location for any booking that's in flight.
+  useEffect(() => {
+    if (!booking?.commuter_id) {
+      setCommuterLive(null);
+      return;
+    }
+    if (!ACTIVE_DELIVERY_STATUSES.has(booking.status)) {
+      setCommuterLive(null);
+      return;
+    }
+    let mounted = true;
+    fetchCommuterLocation(booking.commuter_id).then((row) => {
+      if (mounted && row) {
+        setCommuterLive({
+          lat: Number(row.lat),
+          lng: Number(row.lng),
+          is_sharing: row.is_sharing,
+          updated_at: row.updated_at,
+        });
+      }
+    });
+    const unsub = subscribeCommuterLocation(booking.commuter_id, (row) => {
+      if (mounted) setCommuterLive(row);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, [booking?.commuter_id, booking?.status]);
 
   if (!booking) {
     return (
@@ -243,6 +298,55 @@ export default function BookingDetail() {
           ) : null}
         </View>
       </Card>
+
+      {/* Commuter-side: share live location while on an active delivery */}
+      {isCommuter && ACTIVE_DELIVERY_STATUSES.has(booking.status) ? (
+        <LocationShareToggle activeBookingId={booking.id} />
+      ) : null}
+
+      {/* Live tracking — pickup pin, drop pin, commuter pin (realtime).
+         Hidden once the booking is past the delivery window. */}
+      {ACTIVE_DELIVERY_STATUSES.has(booking.status) ? (
+        <Card padding="md" className="mb-4">
+          <View className="flex-row items-center justify-between mb-3">
+            <View className="flex-row items-center gap-2">
+              <View className="w-7 h-7 rounded-xl bg-brand-50 items-center justify-center">
+                <Ionicons name="map" size={14} color="#2755F4" />
+              </View>
+              <Text className="text-ink-900 font-bold">Live tracking</Text>
+            </View>
+            {commuterLive ? (
+              <Badge tone={commuterLive.is_sharing ? "trust" : "neutral"}>
+                {commuterLive.is_sharing ? "Live" : "Paused"} · {timeAgo(commuterLive.updated_at)}
+              </Badge>
+            ) : (
+              <Badge tone="neutral">Awaiting commuter</Badge>
+            )}
+          </View>
+          <MiniMap
+            pickup={
+              booking.item?.location_lat != null && booking.item?.location_lng != null
+                ? {
+                    lat: booking.item.location_lat,
+                    lng: booking.item.location_lng,
+                    label: "Pickup",
+                  }
+                : null
+            }
+            drop={
+              // Drop = renter's last known location if we have it via commuterLive
+              // (placeholder: re-use renter coords later when collected).
+              commuterLive && booking.item?.location_lat != null
+                ? null
+                : null
+            }
+            commuter={
+              commuterLive ? { lat: commuterLive.lat, lng: commuterLive.lng } : null
+            }
+            height={220}
+          />
+        </Card>
+      ) : null}
 
       {/* OTP to share */}
       {sharePill?.value ? (

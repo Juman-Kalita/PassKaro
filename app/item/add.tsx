@@ -2,12 +2,13 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, FlatList, Image, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Image, Pressable, Text, View } from "react-native";
 import { Button } from "~/components/Button";
 import { Card } from "~/components/Card";
 import { Header } from "~/components/Header";
 import { Input } from "~/components/Input";
 import { Screen } from "~/components/Screen";
+import { getCurrentLocation } from "~/lib/location";
 import { supabase } from "~/lib/supabase";
 import { useAuth } from "~/store/auth";
 import type { CategoryRow, ItemCondition } from "~/types/db";
@@ -36,6 +37,19 @@ export default function AddItem() {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [images, setImages] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  async function useMyLocation() {
+    setLocating(true);
+    const pos = await getCurrentLocation();
+    setLocating(false);
+    if (!pos) {
+      Alert.alert("Couldn't get location", "Permission denied or unavailable. Enter coords manually.");
+      return;
+    }
+    setLat(pos.lat.toFixed(6));
+    setLng(pos.lng.toFixed(6));
+  }
 
   useEffect(() => {
     supabase
@@ -237,6 +251,22 @@ export default function AddItem() {
         onChangeText={setAddress}
         placeholder="Hostel block C, Room 214"
       />
+
+      <Pressable
+        onPress={useMyLocation}
+        disabled={locating}
+        className="flex-row items-center justify-center bg-brand-50 border border-brand-200 rounded-2xl py-3 mb-4 active:opacity-80"
+      >
+        {locating ? (
+          <ActivityIndicator size="small" color="#2755F4" />
+        ) : (
+          <Ionicons name="locate" size={18} color="#2755F4" />
+        )}
+        <Text className="text-brand-700 font-semibold ml-2">
+          {locating ? "Detecting…" : "Use my current location"}
+        </Text>
+      </Pressable>
+
       <View className="flex-row gap-3">
         <View className="flex-1">
           <Input label="Latitude" value={lat} onChangeText={setLat} keyboardType="numeric" placeholder="19.0760" />
@@ -248,7 +278,7 @@ export default function AddItem() {
             onChangeText={setLng}
             keyboardType="numeric"
             placeholder="72.8777"
-            hint="Map picker coming soon."
+            hint="Or paste from a maps share link."
           />
         </View>
       </View>
